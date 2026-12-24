@@ -239,7 +239,7 @@ function formatWaNumber(raw) {
 
 function applyPlaceholders(templateText, lead) {
   const name = lead.name || '';
-  const contact = lead.contact || 'Sir/Ma'am';
+  const contact = lead.contact || 'Sir/Madam';
   const city = lead.city || '';
   const staff = (STATE.user && STATE.user.name) ? STATE.user.name : '';
   return String(templateText || '')
