@@ -51,6 +51,13 @@
     .hide { display:none !important; }
     .muted { color:var(--muted); font-size:12px; }
     .filter-pill { background:#fee2e2; color:var(--red); padding:3px 9px; border-radius:16px; font-size:12px; font-weight:600; display:inline-flex; align-items:center; gap:6px; }
+    .trend-toggle-btn { width:100%; justify-content:space-between; background:#fff; border:1px dashed #d1d5db; padding:10px 14px; border-radius:10px; color:var(--red); font-weight:700; margin-bottom:12px; }
+    .trend-toggle-btn:hover { background:#fef2f2; border-color:var(--red); }
+    .trend-stats { display:flex; gap:10px; flex-wrap:wrap; margin-top:10px; }
+    .trend-stat { flex:1; min-width:110px; background:#f9fafb; border:1px solid var(--border); border-radius:8px; padding:8px 10px; }
+    .trend-stat .lbl { font-size:11px; color:var(--muted); }
+    .trend-stat .val { font-size:16px; font-weight:700; color:var(--txt); margin-top:2px; }
+    .svg-chart-wrap { width:100%; overflow-x:auto; padding-top:6px; }
   </style>
 </head>
 <body>
@@ -129,6 +136,31 @@
         <div class="card" style="flex:0.8; min-width:260px;">
           <div style="font-weight:700; margin-bottom:8px;">Status Analysis (All Leads)</div>
           <div id="statusChart"></div>
+        </div>
+      </div>
+
+      <!-- Collapsible + Performance Trend Button -->
+      <button class="btn trend-toggle-btn" id="trendToggleBtn" onclick="toggleTrendCard()">
+        <span id="trendToggleLabel">＋ Performance Trend (Daily Graph)</span>
+        <span class="muted" style="font-size:12px; font-weight:500;">Click to open</span>
+      </button>
+
+      <div class="card hide" id="trendCard">
+        <div class="row" style="justify-content:space-between; margin-bottom:8px;">
+          <div style="font-weight:700; color:var(--red);">Performance Trend (<span id="trendStaffLabel">All Staff</span>)</div>
+          <div class="row" style="gap:6px;">
+            <select id="trendStaffSel" onchange="renderTrendChart()" style="width:auto; min-width:140px; padding:4px 8px; font-size:12px;"></select>
+            <button class="btn btn-sm btn-active" id="btnR7" onclick="setTrendRange(7)">7D</button>
+            <button class="btn btn-sm" id="btnR14" onclick="setTrendRange(14)">14D</button>
+            <button class="btn btn-sm" id="btnR30" onclick="setTrendRange(30)">30D</button>
+            <button class="btn btn-sm" onclick="toggleTrendCard()" title="Close Graph">✕</button>
+          </div>
+        </div>
+        <div class="svg-chart-wrap" id="trendSvgWrap"></div>
+        <div class="trend-stats">
+          <div class="trend-stat"><div class="lbl">Total Calls</div><div class="val" id="tTotal">0</div></div>
+          <div class="trend-stat"><div class="lbl">Daily Average</div><div class="val" id="tAvg">0</div></div>
+          <div class="trend-stat"><div class="lbl">Best Day</div><div class="val" id="tBest">-</div></div>
         </div>
       </div>
     </div>
@@ -245,7 +277,7 @@ const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyUsktUWyK9eO3I4bwzz
 let STATE = {
   user:null, users:[], leads:[], waTemplates:[],
   todayStr:'', todayDay:'', tab:'due', activeLead:null, selectedDays:[],
-  perfDate:'', drillStaff:null
+  perfDate:'', drillStaff:null, trendDays:7, trendOpen:false
 };
 
 async function apiPost(body) {
@@ -257,10 +289,17 @@ async function apiPost(body) {
   return res.json();
 }
 
+function toLocalIsoDate(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 function getYesterdayStr(todayIso) {
   const d = todayIso ? new Date(todayIso + 'T00:00:00') : new Date();
   d.setDate(d.getDate() - 1);
-  return d.toISOString().slice(0, 10);
+  return toLocalIsoDate(d);
 }
 
 // Extract yyyy-MM-dd and staff name from Remark text like "[26-12-2026 10:30 - VIVEK] Interested : ..."
@@ -407,7 +446,7 @@ function refreshData() {
       STATE.users = res.users || [];
       STATE.leads = res.leads || [];
       STATE.waTemplates = res.waTemplates || [];
-      STATE.todayStr = res.todayStr;
+      STATE.todayStr = res.todayStr || toLocalIsoDate(new Date());
       STATE.todayDay = res.todayDay;
       if (!STATE.perfDate) STATE.perfDate = STATE.todayStr;
       document.getElementById('perfDateInput').value = STATE.perfDate;
@@ -441,11 +480,21 @@ function populateFilterDropdowns() {
     if (l.assignedTo) staffSet.add(l.assignedTo);
     if (l.city) citySet.add(l.city);
   });
+  const sortedStaff = Array.from(staffSet).sort();
+
   const fStaffEl = document.getElementById('fStaff');
   const curStaff = fStaffEl.value;
   fStaffEl.innerHTML = '<option value="">All Staff</option><option value="__UNASSIGNED__">Unassigned</option>' +
-    Array.from(staffSet).sort().map(s => `<option value="${s}">${s}</option>`).join('');
+    sortedStaff.map(s => `<option value="${s}">${s}</option>`).join('');
   fStaffEl.value = curStaff;
+
+  const tSel = document.getElementById('trendStaffSel');
+  if (tSel) {
+    const curT = tSel.value;
+    tSel.innerHTML = '<option value="__ALL__">All Staff</option>' +
+      sortedStaff.map(s => `<option value="${s}">${s}</option>`).join('');
+    tSel.value = curT || '__ALL__';
+  }
 
   const fCityEl = document.getElementById('fCity');
   const curCity = fCityEl.value;
@@ -466,7 +515,7 @@ function visibleLeads() {
 }
 
 function setPerfDate(mode) {
-  const today = STATE.todayStr || new Date().toISOString().slice(0,10);
+  const today = STATE.todayStr || toLocalIsoDate(new Date());
   const yest = getYesterdayStr(today);
   document.getElementById('btnPerfToday').classList.remove('btn-active');
   document.getElementById('btnPerfYest').classList.remove('btn-active');
@@ -488,6 +537,121 @@ function setPerfDate(mode) {
   if (STATE.drillStaff) renderLeads();
 }
 
+function toggleTrendCard() {
+  STATE.trendOpen = !STATE.trendOpen;
+  const card = document.getElementById('trendCard');
+  const lbl = document.getElementById('trendToggleLabel');
+  const btn = document.getElementById('trendToggleBtn');
+  if (STATE.trendOpen) {
+    card.classList.remove('hide');
+    btn.classList.add('hide');
+    renderTrendChart();
+  } else {
+    card.classList.add('hide');
+    btn.classList.remove('hide');
+    lbl.textContent = '＋ Performance Trend (Daily Graph)';
+  }
+}
+
+function setTrendRange(days) {
+  STATE.trendDays = days;
+  ['btnR7','btnR14','btnR30'].forEach(id => document.getElementById(id).classList.remove('btn-active'));
+  document.getElementById('btnR' + days).classList.add('btn-active');
+  renderTrendChart();
+}
+
+function renderTrendChart() {
+  const wrap = document.getElementById('trendSvgWrap');
+  if (!wrap) return;
+  const staffFilter = document.getElementById('trendStaffSel').value || '__ALL__';
+  document.getElementById('trendStaffLabel').textContent = staffFilter === '__ALL__' ? 'All Staff' : staffFilter;
+
+  const days = STATE.trendDays || 7;
+  const endD = STATE.todayStr ? new Date(STATE.todayStr + 'T00:00:00') : new Date();
+  const dateList = [];
+  const counts = {};
+  const intCounts = {};
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(endD);
+    d.setDate(d.getDate() - i);
+    const iso = toLocalIsoDate(d);
+    dateList.push(iso);
+    counts[iso] = 0;
+    intCounts[iso] = 0;
+  }
+
+  STATE.leads.forEach(l => {
+    const countedForLeadDate = new Set();
+    (l.remarks || []).forEach(r => {
+      const meta = parseRemarkMeta(r.text);
+      if (!meta || counts[meta.isoDate] === undefined) return;
+      if (staffFilter !== '__ALL__' && meta.staff.toLowerCase() !== staffFilter.toLowerCase()) return;
+      const key = meta.isoDate + '|' + meta.staff.toLowerCase();
+      if (!countedForLeadDate.has(key)) {
+        countedForLeadDate.add(key);
+        counts[meta.isoDate]++;
+        if (meta.status.toLowerCase().includes('interested') && !meta.status.toLowerCase().includes('not')) {
+          intCounts[meta.isoDate]++;
+        }
+      }
+    });
+  });
+
+  const vals = dateList.map(dt => counts[dt]);
+  const total = vals.reduce((a, b) => a + b, 0);
+  const avg = (total / days).toFixed(1);
+  let bestVal = -1, bestDate = '-';
+  dateList.forEach(dt => { if (counts[dt] > bestVal) { bestVal = counts[dt]; bestDate = dt; } });
+
+  document.getElementById('tTotal').textContent = total;
+  document.getElementById('tAvg').textContent = avg;
+  document.getElementById('tBest').textContent = bestVal > 0 ? `${bestDate.slice(5)} (${bestVal})` : '-';
+
+  const W = Math.max(560, days * (days <= 7 ? 75 : (days <= 14 ? 46 : 28)));
+  const H = 200;
+  const padL = 34, padR = 18, padT = 24, padB = 34;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const maxV = Math.max(...vals, 4);
+
+  const pts = dateList.map((dt, i) => {
+    const x = padL + (days === 1 ? plotW / 2 : (i * plotW) / (days - 1));
+    const y = padT + plotH - (counts[dt] / maxV) * plotH;
+    return { x, y, dt, v: counts[dt], iv: intCounts[dt] };
+  });
+
+  const polyPoints = pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  const areaPoints = `${padL},${padT + plotH} ${polyPoints} ${padL + plotW},${padT + plotH}`;
+
+  let grid = '';
+  for (let g = 0; g <= 4; g++) {
+    const gy = padT + (plotH * g) / 4;
+    const gv = Math.round(maxV - (maxV * g) / 4);
+    grid += `<line x1="${padL}" y1="${gy}" x2="${W - padR}" y2="${gy}" stroke="#e5e7eb" stroke-dasharray="3,3"/>`;
+    grid += `<text x="${padL - 6}" y="${gy + 4}" text-anchor="end" font-size="10" fill="#6b7280">${gv}</text>`;
+  }
+
+  let dots = '';
+  pts.forEach((p, idx) => {
+    const label = p.dt.slice(8, 10) + '/' + p.dt.slice(5, 7);
+    const showLbl = days <= 14 || idx % 2 === 0 || idx === pts.length - 1;
+    dots += `<g>
+      <circle cx="${p.x}" cy="${p.y}" r="4.5" fill="#8e1118" stroke="#fff" stroke-width="1.5">
+        <title>${p.dt}: ${p.v} Calls, ${p.iv} Interested</title>
+      </circle>
+      ${p.v > 0 ? `<text x="${p.x}" y="${p.y - 8}" text-anchor="middle" font-size="10" font-weight="700" fill="#8e1118">${p.v}</text>` : ''}
+      ${showLbl ? `<text x="${p.x}" y="${H - 12}" text-anchor="middle" font-size="10" fill="#6b7280">${label}</text>` : ''}
+    </g>`;
+  });
+
+  wrap.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="min-width:${W}px; max-height:220px;">
+    ${grid}
+    <polygon points="${areaPoints}" fill="rgba(142,17,24,0.08)" />
+    <polyline points="${polyPoints}" fill="none" stroke="#8e1118" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    ${dots}
+  </svg>`;
+}
+
 function drillIntoStaff(staffName) {
   if (STATE.drillStaff === staffName) {
     clearDrillFilter();
@@ -496,6 +660,9 @@ function drillIntoStaff(staffName) {
   STATE.drillStaff = staffName;
   document.getElementById('activeDrillBar').classList.remove('hide');
   document.getElementById('drillText').textContent = `${staffName} की ${STATE.perfDate} की Calls`;
+  const tSel = document.getElementById('trendStaffSel');
+  if (tSel) tSel.value = staffName;
+  if (STATE.trendOpen) renderTrendChart();
   renderStaffSummary();
   renderLeads();
 }
@@ -514,7 +681,11 @@ function renderAll() {
   document.getElementById('kDone').textContent = list.filter(l => l.calledToday).length;
   document.getElementById('kInt').textContent = list.filter(l => l.status === 'Interested').length;
   renderLeads();
-  if (STATE.user && STATE.user.isAdmin) { renderStaffSummary(); renderStatusChart(); }
+  if (STATE.user && STATE.user.isAdmin) {
+    renderStaffSummary();
+    renderStatusChart();
+    if (STATE.trendOpen) renderTrendChart();
+  }
 }
 
 function setTab(t, el) {
@@ -626,7 +797,6 @@ function renderStaffSummary() {
       if (isToday && (l.isDueToday || l.calledToday)) map[k].due++;
     }
 
-    // Track calls done on targetDate using Remarks history (so past dates stay exact)
     const countedStaffForLead = new Set();
     (l.remarks || []).forEach(r => {
       const meta = parseRemarkMeta(r.text);
@@ -643,7 +813,6 @@ function renderStaffSummary() {
       }
     });
 
-    // Fallback for today if Last_Call_Date matches today without formatted remark
     if (isToday && l.calledToday && k && !countedStaffForLead.has(k.toLowerCase())) {
       map[k].done++;
       if (l.status === 'Interested') map[k].interested++;
@@ -656,7 +825,7 @@ function renderStaffSummary() {
     const selCls = STATE.drillStaff === name ? 'staff-row selected-staff' : 'staff-row';
     const pending = isToday ? Math.max(0, s.due - s.done) : '-';
     const assigned = isToday ? s.due : '-';
-    const safeName = name.replace(/'/g, "\\'");
+    const safeName = name.replace(/'/g, "\'");
     html += `<tr class="${selCls}" onclick="drillIntoStaff('${safeName}')">
       <td>${name}</td><td>${assigned}</td><td><strong>${s.done}</strong></td><td>${pending}</td><td>${s.interested}</td>
     </tr>`;
