@@ -23,6 +23,8 @@
     .btn-ok { background:var(--ok); color:#fff; border-color:var(--ok); }
     .btn-wa { background:var(--wa); color:#fff; border-color:var(--wa); }
     .btn-sm { padding:4px 8px; font-size:12px; }
+    .btn-xs { padding:2px 6px; font-size:11px; }
+    .btn-active { background:var(--red); color:#fff; border-color:var(--red); }
     input, select, textarea { width:100%; padding:8px; border:1px solid #d1d5db; border-radius:8px; font-size:13px; background:#fff; }
     .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
     .tabs { display:flex; gap:6px; overflow-x:auto; margin-bottom:10px; }
@@ -32,6 +34,9 @@
     table { width:100%; border-collapse:collapse; font-size:13px; }
     th, td { padding:8px; border-bottom:1px solid var(--border); text-align:left; vertical-align:top; }
     th { background:#f9fafb; font-size:11px; text-transform:uppercase; color:var(--muted); }
+    .staff-row { cursor:pointer; transition:background 0.15s; }
+    .staff-row:hover { background:#fef2f2; }
+    .staff-row.selected-staff { background:#fee2e2; font-weight:700; }
     .day-chip { display:inline-block; padding:3px 7px; border:1px solid #d1d5db; border-radius:6px; font-size:11px; cursor:pointer; margin:2px; user-select:none; }
     .day-chip.sel { background:var(--red); color:#fff; border-color:var(--red); }
     .bar-row { display:flex; align-items:center; gap:8px; margin-bottom:6px; font-size:12px; }
@@ -45,6 +50,7 @@
     .tl-adm { background:#fffbeb; border-left:3px solid var(--warn); }
     .hide { display:none !important; }
     .muted { color:var(--muted); font-size:12px; }
+    .filter-pill { background:#fee2e2; color:var(--red); padding:3px 9px; border-radius:16px; font-size:12px; font-weight:600; display:inline-flex; align-items:center; gap:6px; }
   </style>
 </head>
 <body>
@@ -108,12 +114,20 @@
       </div>
 
       <div class="row" style="align-items:stretch;">
-        <div class="card" style="flex:1; min-width:280px;">
-          <div style="font-weight:700; margin-bottom:8px;">Staff Performance (Today)</div>
+        <div class="card" style="flex:1.2; min-width:300px;">
+          <div class="row" style="justify-content:space-between; margin-bottom:8px;">
+            <div style="font-weight:700;">Staff Performance (<span id="perfDateLabel">Today</span>)</div>
+            <div class="row" style="gap:4px;">
+              <button class="btn btn-sm btn-active" id="btnPerfToday" onclick="setPerfDate('today')">Today</button>
+              <button class="btn btn-sm" id="btnPerfYest" onclick="setPerfDate('yesterday')">Yesterday</button>
+              <input type="date" id="perfDateInput" onchange="setPerfDate('custom')" style="width:auto; padding:3px 6px; font-size:12px;">
+            </div>
+          </div>
+          <div class="muted" style="margin-bottom:6px; font-size:11px;">Tip: Kisi bhi staff par click karein uski us din ki calls dekhne ke liye.</div>
           <div class="tbl-wrap"><table id="staffTbl"></table></div>
         </div>
-        <div class="card" style="flex:1; min-width:280px;">
-          <div style="font-weight:700; margin-bottom:8px;">Status Analysis</div>
+        <div class="card" style="flex:0.8; min-width:260px;">
+          <div style="font-weight:700; margin-bottom:8px;">Status Analysis (All Leads)</div>
           <div id="statusChart"></div>
         </div>
       </div>
@@ -127,10 +141,19 @@
           <div class="tab" onclick="setTab('Interested',this)">Interested</div>
           <div class="tab" onclick="setTab('done',this)">Done Today</div>
         </div>
-        <div class="row" style="min-width:220px;">
-          <select id="waDefaultTpl" title="Quick WhatsApp Template" style="width:auto; min-width:140px;"></select>
-          <input id="searchBox" placeholder="Search name/mobile/city..." oninput="renderLeads()" style="flex:1; min-width:160px;">
+        <div class="row" style="gap:6px;">
+          <select id="fStaff" onchange="renderLeads()" style="width:auto; min-width:130px;"><option value="">All Staff</option></select>
+          <select id="fCity" onchange="renderLeads()" style="width:auto; min-width:110px;"><option value="">All Cities</option></select>
+          <select id="waDefaultTpl" title="Quick WhatsApp Template" style="width:auto; min-width:135px;"></select>
+          <input id="searchBox" placeholder="Search name/mobile/city..." oninput="renderLeads()" style="width:180px;">
         </div>
+      </div>
+
+      <div id="activeDrillBar" class="hide" style="margin-bottom:8px;">
+        <span class="filter-pill">
+          <span id="drillText"></span>
+          <span style="cursor:pointer; font-weight:900;" onclick="clearDrillFilter()">✕</span>
+        </span>
       </div>
 
       <div class="tbl-wrap">
@@ -207,7 +230,8 @@
     <div style="display:grid; gap:8px;">
       <input id="nName" placeholder="Hospital / Lead Name">
       <input id="nContact" placeholder="Contact Person">
-      <input id="nMobile" placeholder="Mobile Number">
+      <input id="nMobile" placeholder="Mobile Number" oninput="checkLiveDuplicate()">
+      <div id="dupAlert" class="hide" style="background:#fef2f2; color:#991b1b; padding:6px 10px; border-radius:6px; font-size:12px; border:1px solid #fecaca;"></div>
       <input id="nCity" placeholder="City">
       <select id="nAssign"><option value="">Assign To...</option></select>
       <input type="date" id="nDate">
@@ -218,7 +242,11 @@
 
 <script>
 const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyUsktUWyK9eO3I4bwzzuucL_PgihIHd3SzbFldiYWvX-LZ4f_I9oA27Hk5tm9p3LawzA/exec';
-let STATE = { user:null, users:[], leads:[], waTemplates:[], todayStr:'', todayDay:'', tab:'due', activeLead:null, selectedDays:[] };
+let STATE = {
+  user:null, users:[], leads:[], waTemplates:[],
+  todayStr:'', todayDay:'', tab:'due', activeLead:null, selectedDays:[],
+  perfDate:'', drillStaff:null
+};
 
 async function apiPost(body) {
   const res = await fetch(SCRIPT_URL, {
@@ -227,6 +255,22 @@ async function apiPost(body) {
     body: JSON.stringify(body)
   });
   return res.json();
+}
+
+function getYesterdayStr(todayIso) {
+  const d = todayIso ? new Date(todayIso + 'T00:00:00') : new Date();
+  d.setDate(d.getDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+// Extract yyyy-MM-dd and staff name from Remark text like "[26-12-2026 10:30 - VIVEK] Interested : ..."
+function parseRemarkMeta(text) {
+  const m = String(text || '').match(/^\[(\d{2})-(\d{2})-(\d{4})\s+\d{2}:\d{2}\s*-\s*([^\]]+)\]\s*([^:]+)/);
+  if (!m) return null;
+  const isoDate = m[3] + '-' + m[2] + '-' + m[1];
+  const staff = m[4].trim();
+  const status = m[5].trim();
+  return { isoDate, staff, status };
 }
 
 function formatWaNumber(raw) {
@@ -239,7 +283,7 @@ function formatWaNumber(raw) {
 
 function applyPlaceholders(templateText, lead) {
   const name = lead.name || '';
-  const contact = lead.contact || "Sir/Madam";
+  const contact = lead.contact || "Sir/Ma'am";
   const city = lead.city || '';
   const staff = (STATE.user && STATE.user.name) ? STATE.user.name : '';
   return String(templateText || '')
@@ -268,6 +312,15 @@ function quickWa(rowIndex) {
   const tpl = (STATE.waTemplates && STATE.waTemplates[idx]) ? STATE.waTemplates[idx].message : '';
   const msg = applyPlaceholders(tpl, lead);
   window.open('https://wa.me/' + waNum + '?text=' + encodeURIComponent(msg), '_blank');
+}
+
+function copyNum(num, btn) {
+  if (!num) return;
+  navigator.clipboard.writeText(num).then(() => {
+    const old = btn.textContent;
+    btn.textContent = '✓';
+    setTimeout(() => btn.textContent = old, 1200);
+  }).catch(() => alert('Number: ' + num));
 }
 
 function previewWaMsg() {
@@ -356,7 +409,10 @@ function refreshData() {
       STATE.waTemplates = res.waTemplates || [];
       STATE.todayStr = res.todayStr;
       STATE.todayDay = res.todayDay;
+      if (!STATE.perfDate) STATE.perfDate = STATE.todayStr;
+      document.getElementById('perfDateInput').value = STATE.perfDate;
       populateUserDropdowns();
+      populateFilterDropdowns();
       populateWaDropdowns();
       renderAll();
     })
@@ -378,6 +434,26 @@ function populateUserDropdowns() {
   document.getElementById('nAssign').innerHTML = opts;
 }
 
+function populateFilterDropdowns() {
+  const staffSet = new Set(STATE.users.map(u => u.name));
+  const citySet = new Set();
+  STATE.leads.forEach(l => {
+    if (l.assignedTo) staffSet.add(l.assignedTo);
+    if (l.city) citySet.add(l.city);
+  });
+  const fStaffEl = document.getElementById('fStaff');
+  const curStaff = fStaffEl.value;
+  fStaffEl.innerHTML = '<option value="">All Staff</option><option value="__UNASSIGNED__">Unassigned</option>' +
+    Array.from(staffSet).sort().map(s => `<option value="${s}">${s}</option>`).join('');
+  fStaffEl.value = curStaff;
+
+  const fCityEl = document.getElementById('fCity');
+  const curCity = fCityEl.value;
+  fCityEl.innerHTML = '<option value="">All Cities</option>' +
+    Array.from(citySet).sort().map(c => `<option value="${c}">${c}</option>`).join('');
+  fCityEl.value = curCity;
+}
+
 function visibleLeads() {
   if (!STATE.user) return [];
   if (STATE.user.isAdmin) return STATE.leads;
@@ -387,6 +463,48 @@ function visibleLeads() {
     const a = (l.assignedTo || '').toLowerCase();
     return a === me || (mob && a === mob);
   });
+}
+
+function setPerfDate(mode) {
+  const today = STATE.todayStr || new Date().toISOString().slice(0,10);
+  const yest = getYesterdayStr(today);
+  document.getElementById('btnPerfToday').classList.remove('btn-active');
+  document.getElementById('btnPerfYest').classList.remove('btn-active');
+
+  if (mode === 'today') {
+    STATE.perfDate = today;
+    document.getElementById('btnPerfToday').classList.add('btn-active');
+    document.getElementById('perfDateLabel').textContent = 'Today';
+  } else if (mode === 'yesterday') {
+    STATE.perfDate = yest;
+    document.getElementById('btnPerfYest').classList.add('btn-active');
+    document.getElementById('perfDateLabel').textContent = 'Yesterday';
+  } else {
+    STATE.perfDate = document.getElementById('perfDateInput').value || today;
+    document.getElementById('perfDateLabel').textContent = STATE.perfDate;
+  }
+  document.getElementById('perfDateInput').value = STATE.perfDate;
+  renderStaffSummary();
+  if (STATE.drillStaff) renderLeads();
+}
+
+function drillIntoStaff(staffName) {
+  if (STATE.drillStaff === staffName) {
+    clearDrillFilter();
+    return;
+  }
+  STATE.drillStaff = staffName;
+  document.getElementById('activeDrillBar').classList.remove('hide');
+  document.getElementById('drillText').textContent = `${staffName} की ${STATE.perfDate} की Calls`;
+  renderStaffSummary();
+  renderLeads();
+}
+
+function clearDrillFilter() {
+  STATE.drillStaff = null;
+  document.getElementById('activeDrillBar').classList.add('hide');
+  renderStaffSummary();
+  renderLeads();
 }
 
 function renderAll() {
@@ -406,12 +524,34 @@ function setTab(t, el) {
   renderLeads();
 }
 
+function leadCalledByOnDate(lead, staffName, targetDate) {
+  const staffLow = String(staffName || '').toLowerCase();
+  const hasRemarkMatch = (lead.remarks || []).some(r => {
+    const meta = parseRemarkMeta(r.text);
+    return meta && meta.isoDate === targetDate && meta.staff.toLowerCase() === staffLow;
+  });
+  if (hasRemarkMatch) return true;
+  if (targetDate === lead.lastCall && (lead.assignedTo || '').toLowerCase() === staffLow) return true;
+  return false;
+}
+
 function renderLeads() {
   const q = (document.getElementById('searchBox').value || '').toLowerCase().trim();
+  const fStaff = document.getElementById('fStaff') ? document.getElementById('fStaff').value : '';
+  const fCity = document.getElementById('fCity') ? document.getElementById('fCity').value : '';
   let list = visibleLeads();
-  if (STATE.tab === 'due') list = list.filter(l => l.isDueToday);
-  else if (STATE.tab === 'done') list = list.filter(l => l.calledToday);
-  else if (STATE.tab === 'Interested') list = list.filter(l => l.status === 'Interested');
+
+  if (STATE.drillStaff) {
+    list = list.filter(l => leadCalledByOnDate(l, STATE.drillStaff, STATE.perfDate));
+  } else {
+    if (STATE.tab === 'due') list = list.filter(l => l.isDueToday);
+    else if (STATE.tab === 'done') list = list.filter(l => l.calledToday);
+    else if (STATE.tab === 'Interested') list = list.filter(l => l.status === 'Interested');
+  }
+
+  if (fStaff === '__UNASSIGNED__') list = list.filter(l => !l.assignedTo);
+  else if (fStaff) list = list.filter(l => l.assignedTo === fStaff);
+  if (fCity) list = list.filter(l => l.city === fCity);
   if (q) list = list.filter(l => (l.name + ' ' + l.mobile + ' ' + l.city + ' ' + l.contact).toLowerCase().includes(q));
 
   const tb = document.getElementById('leadBody');
@@ -423,7 +563,12 @@ function renderLeads() {
     <tr>
       <td><input type="checkbox" class="rowChk" value="${l.rowIndex}" onchange="updateSelCount()"></td>
       <td><strong>${l.name}</strong><div class="muted">${l.contact} ${l.city ? '• '+l.city : ''}</div></td>
-      <td><a href="tel:${l.mobile}" style="color:var(--red);text-decoration:none;font-weight:600;">${l.mobile}</a></td>
+      <td>
+        <div class="row" style="gap:4px; flex-wrap:nowrap;">
+          <a href="tel:${l.mobile}" style="color:var(--red);text-decoration:none;font-weight:600;">${l.mobile}</a>
+          <button class="btn btn-xs" onclick="copyNum('${l.mobile}', this)" title="Copy Number">📋</button>
+        </div>
+      </td>
       <td>${l.assignedTo || '<span class="muted">Unassigned</span>'}</td>
       <td>${l.nextDate || '-'}<div class="muted">${l.repeatDays || ''}</div></td>
       <td><span class="badge" style="background:#f3f4f6;color:#111;">${l.status}</span></td>
@@ -469,20 +614,52 @@ function runBulk() {
 }
 
 function renderStaffSummary() {
+  const targetDate = STATE.perfDate || STATE.todayStr;
+  const isToday = targetDate === STATE.todayStr;
   const map = {};
+
   STATE.users.forEach(u => { map[u.name] = { due:0, done:0, interested:0 }; });
   STATE.leads.forEach(l => {
     const k = l.assignedTo;
-    if (!k) return;
-    if (!map[k]) map[k] = { due:0, done:0, interested:0 };
-    if (l.isDueToday || l.calledToday) map[k].due++;
-    if (l.calledToday) map[k].done++;
-    if (l.status === 'Interested') map[k].interested++;
+    if (k) {
+      if (!map[k]) map[k] = { due:0, done:0, interested:0 };
+      if (isToday && (l.isDueToday || l.calledToday)) map[k].due++;
+    }
+
+    // Track calls done on targetDate using Remarks history (so past dates stay exact)
+    const countedStaffForLead = new Set();
+    (l.remarks || []).forEach(r => {
+      const meta = parseRemarkMeta(r.text);
+      if (meta && meta.isoDate === targetDate) {
+        const sName = meta.staff;
+        if (!map[sName]) map[sName] = { due:0, done:0, interested:0 };
+        if (!countedStaffForLead.has(sName.toLowerCase())) {
+          countedStaffForLead.add(sName.toLowerCase());
+          map[sName].done++;
+          if (meta.status.toLowerCase().includes('interested') && !meta.status.toLowerCase().includes('not')) {
+            map[sName].interested++;
+          }
+        }
+      }
+    });
+
+    // Fallback for today if Last_Call_Date matches today without formatted remark
+    if (isToday && l.calledToday && k && !countedStaffForLead.has(k.toLowerCase())) {
+      map[k].done++;
+      if (l.status === 'Interested') map[k].interested++;
+    }
   });
+
   let html = '<tr><th>Staff</th><th>Assigned</th><th>Done</th><th>Pending</th><th>Int.</th></tr>';
   Object.keys(map).forEach(name => {
     const s = map[name];
-    html += `<tr><td>${name}</td><td>${s.due}</td><td>${s.done}</td><td>${Math.max(0, s.due - s.done)}</td><td>${s.interested}</td></tr>`;
+    const selCls = STATE.drillStaff === name ? 'staff-row selected-staff' : 'staff-row';
+    const pending = isToday ? Math.max(0, s.due - s.done) : '-';
+    const assigned = isToday ? s.due : '-';
+    const safeName = name.replace(/'/g, "\\'");
+    html += `<tr class="${selCls}" onclick="drillIntoStaff('${safeName}')">
+      <td>${name}</td><td>${assigned}</td><td><strong>${s.done}</strong></td><td>${pending}</td><td>${s.interested}</td>
+    </tr>`;
   });
   document.getElementById('staffTbl').innerHTML = html;
 }
@@ -540,7 +717,31 @@ function submitCall() {
   });
 }
 
-function openAddLead() { document.getElementById('addModal').style.display = 'flex'; }
+function checkLiveDuplicate() {
+  const raw = document.getElementById('nMobile').value || '';
+  const clean = raw.replace(/\D/g, '').slice(-10);
+  const box = document.getElementById('dupAlert');
+  if (clean.length < 10) {
+    box.classList.add('hide');
+    return;
+  }
+  const found = STATE.leads.find(l => String(l.mobile || '').replace(/\D/g, '').slice(-10) === clean);
+  if (found) {
+    box.textContent = `⚠ Duplicate Alert: यह नंबर पहले से "${found.name}" (${found.assignedTo || 'Unassigned'}) के नाम से मौजूद है।`;
+    box.classList.remove('hide');
+  } else {
+    box.classList.add('hide');
+  }
+}
+
+function openAddLead() {
+  document.getElementById('nName').value = '';
+  document.getElementById('nContact').value = '';
+  document.getElementById('nMobile').value = '';
+  document.getElementById('nCity').value = '';
+  document.getElementById('dupAlert').classList.add('hide');
+  document.getElementById('addModal').style.display = 'flex';
+}
 function closeModal(id) { document.getElementById(id).style.display = 'none'; }
 
 function submitNewLead() {
@@ -553,6 +754,11 @@ function submitNewLead() {
     nextDate: document.getElementById('nDate').value
   };
   if (!lead.name || !lead.mobile) return alert('Name और Mobile ज़रूरी है।');
+  const clean = lead.mobile.replace(/\D/g, '').slice(-10);
+  const found = STATE.leads.find(l => String(l.mobile || '').replace(/\D/g, '').slice(-10) === clean);
+  if (found && !confirm(`यह मोबाइल नंबर पहले से "${found.name}" (${found.assignedTo || 'Unassigned'}) के नाम से मौजूद है। क्या फिर भी Save करना है?`)) {
+    return;
+  }
   apiPost({ action:'addLead', lead }).then(() => {
     closeModal('addModal');
     refreshData();
