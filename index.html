@@ -66,6 +66,10 @@
     .tp-green { background:#dcfce7; color:#15803d; }
     .tp-yellow { background:#fef9c3; color:#854d0e; }
     .tp-red { background:#fee2e2; color:#991b1b; }
+    .fu-badge { display:inline-block; padding:2px 6px; border-radius:10px; font-size:10px; font-weight:700; margin-top:3px; }
+    .fu-ok { background:#dcfce7; color:#15803d; }
+    .fu-pend { background:#ffedd5; color:#c2410c; border:1px solid #fdba74; }
+    .src-tag { font-size:10px; color:#15803d; font-weight:600; margin-top:2px; }
     .legend-dot { width:10px; height:10px; border-radius:50%; display:inline-block; margin-right:4px; }
   </style>
 </head>
@@ -186,11 +190,13 @@
           <div class="tab" onclick="setTab('all',this)">All</div>
           <div class="tab" onclick="setTab('Interested',this)">Interested</div>
           <div class="tab" onclick="setTab('done',this)">Done Today</div>
+          <div class="tab" onclick="setTab('mypos',this)">🏆 My Positives</div>
+          <div class="tab" id="tabNotCalled" onclick="setTab('notcalled',this)">⏳ Not Called</div>
         </div>
         <div class="row" style="gap:6px;">
-          <select id="fStaff" onchange="renderLeads()" style="width:auto; min-width:125px;"><option value="">All Staff</option></select>
-          <select id="fCity" onchange="renderLeads()" style="width:auto; min-width:105px;"><option value="">All Cities</option></select>
-          <select id="fStatus" onchange="renderLeads()" style="width:auto; min-width:130px;">
+          <select id="fStaff" onchange="renderLeads()" style="width:auto; min-width:120px;"><option value="">All Staff</option></select>
+          <select id="fCity" onchange="renderLeads()" style="width:auto; min-width:100px;"><option value="">All Cities</option></select>
+          <select id="fStatus" onchange="renderLeads()" style="width:auto; min-width:125px;">
             <option value="">All Status</option>
             <option value="Fresh">Fresh</option>
             <option value="Interested">Interested</option>
@@ -202,14 +208,14 @@
             <option value="Closed / Converted">Closed / Converted</option>
             <option value="Other">Other</option>
           </select>
-          <select id="fTemp" onchange="renderLeads()" style="width:auto; min-width:130px;">
+          <select id="fTemp" onchange="renderLeads()" style="width:auto; min-width:125px;">
             <option value="">All Tags</option>
             <option value="Green">🟢 Interested</option>
             <option value="Yellow">🟡 Wait & Watch</option>
             <option value="Red">🔴 Not Interested</option>
           </select>
-          <select id="waDefaultTpl" title="Quick WhatsApp Template" style="width:auto; min-width:130px;"></select>
-          <input id="searchBox" placeholder="Search name/mobile/city..." oninput="renderLeads()" style="width:165px;">
+          <select id="waDefaultTpl" title="Quick WhatsApp Template" style="width:auto; min-width:125px;"></select>
+          <input id="searchBox" placeholder="Search name/mobile/city..." oninput="renderLeads()" style="width:160px;">
         </div>
       </div>
 
@@ -227,8 +233,8 @@
               <th><input type="checkbox" id="chkAll" onclick="toggleAll(this)"></th>
               <th>Lead / Hospital</th>
               <th>Mobile</th>
-              <th>Assigned</th>
-              <th>Follow-up / Days</th>
+              <th>Assigned / Follow-up</th>
+              <th>Next Date / Days</th>
               <th>Status / Tag</th>
               <th>Action</th>
             </tr>
@@ -249,7 +255,7 @@
     <div id="mSub" class="muted" style="margin-bottom:10px;"></div>
 
     <!-- WhatsApp Quick Send Box -->
-    <div class="card" style="background:#f0fdf4; border-color:#bbf7d0;">
+    <div id="mWaBox" class="card" style="background:#f0fdf4; border-color:#bbf7d0;">
       <div style="font-weight:700; margin-bottom:6px; color:#15803d;">WhatsApp Quick Send</div>
       <div class="row" style="margin-bottom:6px;">
         <select id="mWaTpl" onchange="previewWaMsg()" style="flex:1;"></select>
@@ -258,7 +264,7 @@
       <textarea id="mWaText" rows="3" placeholder="Message preview..." style="font-size:12px;"></textarea>
     </div>
 
-    <div class="card" style="background:#f9fafb;">
+    <div id="mCallBox" class="card" style="background:#f9fafb;">
       <div style="font-weight:700; margin-bottom:6px;">Save Call Remark</div>
       <div style="margin-bottom:8px;">
         <select id="mStatus" onchange="toggleOther()">
@@ -289,6 +295,11 @@
         <button class="btn btn-ok" onclick="submitCall()">Save & Hide Today</button>
       </div>
     </div>
+
+    <div id="mReadOnlyNotice" class="hide card" style="background:#fffbeb; border-color:#fde68a; color:#92400e; font-size:12px;">
+      <strong>View-Only Mode:</strong> Yeh positive lead aapke dwara nikali gayi thi, lekin ab kisi aur staff ko assigned hai. Aap yahan sirf iska current status aur call updates dekh sakte hain.
+    </div>
+
     <div style="font-weight:700; margin:10px 0 6px;">Admin Instructions (Latest First)</div>
     <div id="mAdmList"></div>
     <div style="font-weight:700; margin:10px 0 6px;">Call Remarks History (Latest First)</div>
@@ -359,6 +370,41 @@ function isPositiveStatus(statusText) {
   const s = String(statusText || '').toLowerCase();
   if (s.includes('not interested') || s.includes('[red]')) return false;
   return s.includes('interested') || s.includes('meeting fixed') || s.includes('closed') || s.includes('converted') || s.includes('[green]');
+}
+
+// Determine permanent Source Staff (who first gave Positive/Interested on this lead)
+function getLeadSourceStaff(lead) {
+  if (lead.sourceStaff) return lead.sourceStaff;
+  const rems = (lead.remarks || []).slice().reverse(); // oldest first
+  for (let i = 0; i < rems.length; i++) {
+    const meta = parseRemarkMeta(rems[i].text);
+    if (meta && isPositiveStatus(meta.status)) return meta.staff;
+  }
+  return '';
+}
+
+// Check if currently assigned staff has called this lead (latest remark by assigned staff)
+function getLastCalledStaff(lead) {
+  const rems = lead.remarks || [];
+  if (!rems.length) return '';
+  const meta = parseRemarkMeta(rems[0].text);
+  return meta ? meta.staff : '';
+}
+
+function getFollowupBadge(lead) {
+  if (!lead.assignedTo) return '';
+  const lastBy = getLastCalledStaff(lead);
+  const assignedLow = lead.assignedTo.toLowerCase();
+  if (lastBy && lastBy.toLowerCase() === assignedLow) {
+    return `<div class="fu-badge fu-ok">✅ Called by ${lead.assignedTo}</div>`;
+  }
+  return `<div class="fu-badge fu-pend">⏳ Not Called by ${lead.assignedTo}</div>`;
+}
+
+function isAssignedPendingCall(lead) {
+  if (!lead.assignedTo) return false;
+  const lastBy = getLastCalledStaff(lead);
+  return !lastBy || lastBy.toLowerCase() !== lead.assignedTo.toLowerCase();
 }
 
 function formatWaNumber(raw) {
@@ -480,8 +526,13 @@ function enterPortal(user) {
   document.getElementById('loginBox').classList.add('hide');
   document.getElementById('app').classList.remove('hide');
   document.getElementById('userBadge').textContent = user.name + (user.isAdmin ? ' • ADMIN' : '');
-  if (user.isAdmin) document.getElementById('adminPanel').classList.remove('hide');
-  else document.getElementById('adminPanel').classList.add('hide');
+  if (user.isAdmin) {
+    document.getElementById('adminPanel').classList.remove('hide');
+    document.getElementById('tabNotCalled').classList.remove('hide');
+  } else {
+    document.getElementById('adminPanel').classList.add('hide');
+    document.getElementById('tabNotCalled').classList.add('hide');
+  }
   refreshData();
 }
 
@@ -568,14 +619,28 @@ function populateFilterDropdowns() {
   fCityEl.value = curCity;
 }
 
+function isAssignedToMe(lead) {
+  if (!STATE.user) return false;
+  if (STATE.user.isAdmin) return true;
+  const me = STATE.user.name.toLowerCase();
+  const mob = (STATE.user.mobile || '').toLowerCase();
+  const a = (lead.assignedTo || '').toLowerCase();
+  return a === me || (mob && a === mob);
+}
+
 function visibleLeads() {
   if (!STATE.user) return [];
   if (STATE.user.isAdmin) return STATE.leads;
+  return STATE.leads.filter(l => isAssignedToMe(l));
+}
+
+function myPositiveLeads() {
+  if (!STATE.user) return [];
+  if (STATE.user.isAdmin) return STATE.leads.filter(l => getLeadSourceStaff(l) !== '');
   const me = STATE.user.name.toLowerCase();
-  const mob = (STATE.user.mobile || '').toLowerCase();
   return STATE.leads.filter(l => {
-    const a = (l.assignedTo || '').toLowerCase();
-    return a === me || (mob && a === mob);
+    const src = getLeadSourceStaff(l);
+    return src && src.toLowerCase() === me;
   });
 }
 
@@ -797,14 +862,20 @@ function renderLeads() {
   const fCity = document.getElementById('fCity') ? document.getElementById('fCity').value : '';
   const fStatus = document.getElementById('fStatus') ? document.getElementById('fStatus').value : '';
   const fTemp = document.getElementById('fTemp') ? document.getElementById('fTemp').value : '';
-  let list = visibleLeads();
 
-  if (STATE.drillStaff) {
-    list = list.filter(l => leadCalledByOnDate(l, STATE.drillStaff, STATE.perfDate));
+  let list = [];
+  if (STATE.tab === 'mypos') {
+    list = myPositiveLeads();
   } else {
-    if (STATE.tab === 'due') list = list.filter(l => l.isDueToday);
-    else if (STATE.tab === 'done') list = list.filter(l => l.calledToday);
-    else if (STATE.tab === 'Interested') list = list.filter(l => l.status === 'Interested');
+    list = visibleLeads();
+    if (STATE.drillStaff) {
+      list = list.filter(l => leadCalledByOnDate(l, STATE.drillStaff, STATE.perfDate));
+    } else {
+      if (STATE.tab === 'due') list = list.filter(l => l.isDueToday);
+      else if (STATE.tab === 'done') list = list.filter(l => l.calledToday);
+      else if (STATE.tab === 'Interested') list = list.filter(l => l.status === 'Interested');
+      else if (STATE.tab === 'notcalled') list = list.filter(l => isAssignedPendingCall(l));
+    }
   }
 
   if (fStaff === '__UNASSIGNED__') list = list.filter(l => !l.assignedTo);
@@ -819,17 +890,27 @@ function renderLeads() {
     tb.innerHTML = '<tr><td colspan="7" class="muted" style="text-align:center;padding:18px;">कोई लीड नहीं मिली।</td></tr>';
     return;
   }
-  tb.innerHTML = list.map(l => `
+  tb.innerHTML = list.map(l => {
+    const srcStaff = getLeadSourceStaff(l);
+    const readOnly = STATE.tab === 'mypos' && !isAssignedToMe(l);
+    return `
     <tr>
-      <td><input type="checkbox" class="rowChk" value="${l.rowIndex}" onchange="updateSelCount()"></td>
-      <td><strong>${l.name}</strong><div class="muted">${l.contact} ${l.city ? '• '+l.city : ''}</div></td>
+      <td><input type="checkbox" class="rowChk" value="${l.rowIndex}" onchange="updateSelCount()" ${readOnly ? 'disabled' : ''}></td>
+      <td>
+        <strong>${l.name}</strong>
+        <div class="muted">${l.contact} ${l.city ? '• '+l.city : ''}</div>
+        ${srcStaff ? `<div class="src-tag">🏆 Positive By: ${srcStaff}</div>` : ''}
+      </td>
       <td>
         <div class="row" style="gap:4px; flex-wrap:nowrap;">
           <a href="tel:${l.mobile}" style="color:var(--red);text-decoration:none;font-weight:600;">${l.mobile}</a>
           <button class="btn btn-xs" onclick="copyNum('${l.mobile}', this)" title="Copy Number">📋</button>
         </div>
       </td>
-      <td>${l.assignedTo || '<span class="muted">Unassigned</span>'}</td>
+      <td>
+        ${l.assignedTo || '<span class="muted">Unassigned</span>'}
+        ${getFollowupBadge(l)}
+      </td>
       <td>${l.nextDate || '-'}<div class="muted">${l.repeatDays || ''}</div></td>
       <td>
         <span class="badge" style="background:#f3f4f6;color:#111;">${l.status}</span>
@@ -837,17 +918,17 @@ function renderLeads() {
       </td>
       <td>
         <div class="row" style="gap:4px;">
-          <button class="btn btn-sm btn-wa" onclick="quickWa(${l.rowIndex})" title="Send WhatsApp">WA</button>
-          <button class="btn btn-sm btn-red" onclick="openLead(${l.rowIndex})">Call / View</button>
+          ${!readOnly ? `<button class="btn btn-sm btn-wa" onclick="quickWa(${l.rowIndex})" title="Send WhatsApp">WA</button>` : ''}
+          <button class="btn btn-sm ${readOnly ? '' : 'btn-red'}" onclick="openLead(${l.rowIndex}, ${readOnly})">${readOnly ? 'View Only' : 'Call / View'}</button>
         </div>
       </td>
-    </tr>
-  `).join('');
+    </tr>`;
+  }).join('');
   updateSelCount();
 }
 
 function toggleAll(chk) {
-  document.querySelectorAll('.rowChk').forEach(c => c.checked = chk.checked);
+  document.querySelectorAll('.rowChk:not(:disabled)').forEach(c => c.checked = chk.checked);
   updateSelCount();
 }
 
@@ -935,14 +1016,28 @@ function renderStatusChart() {
   }).join('') || '<div class="muted">कोई डेटा नहीं।</div>';
 }
 
-function openLead(rowIndex) {
+function openLead(rowIndex, forceReadOnly) {
   const l = STATE.leads.find(x => x.rowIndex === rowIndex);
   if (!l) return;
+  const readOnly = !!forceReadOnly;
   STATE.activeLead = l;
   STATE.selectedTemp = l.leadTemp || '';
   updateTempButtons();
+
+  const src = getLeadSourceStaff(l);
   document.getElementById('mTitle').textContent = l.name;
-  document.getElementById('mSub').textContent = `${l.contact} • ${l.mobile} • Calls: ${l.totalCalls}`;
+  document.getElementById('mSub').textContent = `${l.contact} • ${l.mobile} • Calls: ${l.totalCalls}` + (src ? ` • 🏆 Positive By: ${src}` : '');
+
+  if (readOnly) {
+    document.getElementById('mWaBox').classList.add('hide');
+    document.getElementById('mCallBox').classList.add('hide');
+    document.getElementById('mReadOnlyNotice').classList.remove('hide');
+  } else {
+    document.getElementById('mWaBox').classList.remove('hide');
+    document.getElementById('mCallBox').classList.remove('hide');
+    document.getElementById('mReadOnlyNotice').classList.add('hide');
+  }
+
   document.getElementById('mStatus').value = l.status && l.status !== 'Fresh' ? l.status : 'Interested';
   document.getElementById('mNote').value = '';
   document.getElementById('mNextDate').value = '';
