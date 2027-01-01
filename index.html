@@ -103,7 +103,7 @@
       <div class="kpi"><div class="lbl">Total Visible</div><div class="val" id="kTotal">0</div></div>
       <div class="kpi"><div class="lbl">Today Due</div><div class="val" id="kDue">0</div></div>
       <div class="kpi"><div class="lbl">Calls Done Today</div><div class="val" id="kDone">0</div></div>
-      <div class="kpi"><div class="lbl">Interested</div><div class="val" id="kInt">0</div></div>
+      <div class="kpi"><div class="lbl" id="kIntLbl">My Total Positives</div><div class="val" id="kInt">0</div></div>
     </div>
 
     <!-- Admin-only: Bulk Action, Staff Performance Table, Status Analysis -->
@@ -548,17 +548,21 @@ function enterPortal(user) {
 
   const fStaffEl = document.getElementById('fStaff');
   const tSel = document.getElementById('trendStaffSel');
+  const tabNotCalled = document.getElementById('tabNotCalled');
+
+  // Always show Not Called tab to everyone (Admin sees all, Staff sees only own uncalled leads)
+  if (tabNotCalled) tabNotCalled.classList.remove('hide');
 
   if (user.isAdmin) {
     document.getElementById('adminPanel').classList.remove('hide');
-    document.getElementById('tabNotCalled').classList.remove('hide');
     if (fStaffEl) fStaffEl.classList.remove('hide');
     if (tSel) tSel.classList.remove('hide');
+    document.getElementById('kIntLbl').textContent = 'Interested';
   } else {
     document.getElementById('adminPanel').classList.add('hide');
-    document.getElementById('tabNotCalled').classList.add('hide');
     if (fStaffEl) fStaffEl.classList.add('hide');
     if (tSel) tSel.classList.add('hide');
+    document.getElementById('kIntLbl').textContent = 'My Total Positives';
   }
   refreshData();
 }
@@ -666,13 +670,26 @@ function visibleLeads() {
   return STATE.leads.filter(l => isAssignedToMe(l));
 }
 
+// Permanent Positives: includes ALL leads where user is Source Staff OR ever left a Positive/Interested remark (even if reassigned!)
 function myPositiveLeads() {
   if (!STATE.user) return [];
-  if (STATE.user.isAdmin) return STATE.leads.filter(l => getLeadSourceStaff(l) !== '');
+  if (STATE.user.isAdmin) {
+    return STATE.leads.filter(l => {
+      if (getLeadSourceStaff(l) !== '') return true;
+      return (l.remarks || []).some(r => {
+        const meta = parseRemarkMeta(r.text);
+        return meta && isPositiveStatus(meta.status);
+      });
+    });
+  }
   const me = STATE.user.name.toLowerCase();
   return STATE.leads.filter(l => {
     const src = getLeadSourceStaff(l);
-    return src && src.toLowerCase() === me;
+    if (src && src.toLowerCase() === me) return true;
+    return (l.remarks || []).some(r => {
+      const meta = parseRemarkMeta(r.text);
+      return meta && meta.staff.toLowerCase() === me && isPositiveStatus(meta.status);
+    });
   });
 }
 
@@ -872,15 +889,16 @@ function renderAll() {
   document.getElementById('kTotal').textContent = list.length;
   document.getElementById('kDue').textContent = list.filter(l => isActiveDueToday(l)).length;
 
-  // Staff sees exact Remark-based Calls Done Today (even if positive leads were reassigned)
+  // Staff sees exact Remark-based Calls Done Today AND permanent My Total Positives (even if reassigned)
   if (STATE.user && !STATE.user.isAdmin) {
     document.getElementById('kDone').textContent = countCallsByStaffOnDate(STATE.user.name, STATE.todayStr);
+    document.getElementById('kInt').textContent = myPositiveLeads().length;
     document.getElementById('trendToggleLabel').textContent = '＋ My Performance Trend (Daily Graph)';
   } else {
     document.getElementById('kDone').textContent = list.filter(l => l.calledToday).length;
+    document.getElementById('kInt').textContent = list.filter(l => l.status === 'Interested').length;
   }
 
-  document.getElementById('kInt').textContent = list.filter(l => l.status === 'Interested').length;
   renderLeads();
   if (STATE.user && STATE.user.isAdmin) {
     renderStaffSummary();
