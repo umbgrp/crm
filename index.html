@@ -106,6 +106,7 @@
       <div class="kpi"><div class="lbl">Interested</div><div class="val" id="kInt">0</div></div>
     </div>
 
+    <!-- Admin-only: Bulk Action, Staff Performance Table, Status Analysis -->
     <div id="adminPanel" class="hide">
       <div class="card">
         <div style="font-weight:700; margin-bottom:8px; color:var(--red);">Bulk Action / Admin Instruction (<span id="selCount">0</span> Selected)</div>
@@ -143,7 +144,7 @@
               <input type="date" id="perfDateInput" onchange="setPerfDate('custom')" style="width:auto; padding:3px 6px; font-size:12px;">
             </div>
           </div>
-          <div class="muted" style="margin-bottom:6px; font-size:11px;">Tip: Kisi bhi staff par click karein uski us din ki calls dekhne ke liye. INT. count Remark history se static rehta hai.</div>
+          <div class="muted" style="margin-bottom:6px; font-size:11px;">Tip: Kisi bhi staff par click karein uski us din ki calls dekhne ke liye. DONE aur INT. count Remark history se exact rehta hai.</div>
           <div class="tbl-wrap"><table id="staffTbl"></table></div>
         </div>
         <div class="card" style="flex:0.8; min-width:260px;">
@@ -151,35 +152,35 @@
           <div id="statusChart"></div>
         </div>
       </div>
+    </div>
 
-      <!-- Collapsible + Performance Trend Button -->
-      <button class="btn trend-toggle-btn" id="trendToggleBtn" onclick="toggleTrendCard()">
-        <span id="trendToggleLabel">＋ Performance Trend (Daily Graph)</span>
-        <span class="muted" style="font-size:12px; font-weight:500;">Click to open</span>
-      </button>
+    <!-- Collapsible + Performance Trend Button (Admin sees all staff; Staff sees only own graph) -->
+    <button class="btn trend-toggle-btn" id="trendToggleBtn" onclick="toggleTrendCard()">
+      <span id="trendToggleLabel">＋ Performance Trend (Daily Graph)</span>
+      <span class="muted" style="font-size:12px; font-weight:500;">Click to open</span>
+    </button>
 
-      <div class="card hide" id="trendCard">
-        <div class="row" style="justify-content:space-between; margin-bottom:8px;">
-          <div style="font-weight:700; color:var(--red);">Performance Trend (<span id="trendStaffLabel">All Staff</span>)</div>
-          <div class="row" style="gap:6px;">
-            <select id="trendStaffSel" onchange="renderTrendChart()" style="width:auto; min-width:140px; padding:4px 8px; font-size:12px;"></select>
-            <button class="btn btn-sm btn-active" id="btnR7" onclick="setTrendRange(7)">7D</button>
-            <button class="btn btn-sm" id="btnR14" onclick="setTrendRange(14)">14D</button>
-            <button class="btn btn-sm" id="btnR30" onclick="setTrendRange(30)">30D</button>
-            <button class="btn btn-sm" onclick="toggleTrendCard()" title="Close Graph">✕</button>
-          </div>
+    <div class="card hide" id="trendCard">
+      <div class="row" style="justify-content:space-between; margin-bottom:8px;">
+        <div style="font-weight:700; color:var(--red);">Performance Trend (<span id="trendStaffLabel">All Staff</span>)</div>
+        <div class="row" style="gap:6px;">
+          <select id="trendStaffSel" onchange="renderTrendChart()" style="width:auto; min-width:140px; padding:4px 8px; font-size:12px;"></select>
+          <button class="btn btn-sm btn-active" id="btnR7" onclick="setTrendRange(7)">7D</button>
+          <button class="btn btn-sm" id="btnR14" onclick="setTrendRange(14)">14D</button>
+          <button class="btn btn-sm" id="btnR30" onclick="setTrendRange(30)">30D</button>
+          <button class="btn btn-sm" onclick="toggleTrendCard()" title="Close Graph">✕</button>
         </div>
-        <div class="row" style="gap:14px; font-size:12px; margin-bottom:6px;">
-          <span><span class="legend-dot" style="background:#8e1118;"></span><strong>Total Calls</strong></span>
-          <span><span class="legend-dot" style="background:#16a34a;"></span><strong>Interested / Positive</strong> <span class="muted">(Static from Remarks)</span></span>
-        </div>
-        <div class="svg-chart-wrap" id="trendSvgWrap"></div>
-        <div class="trend-stats">
-          <div class="trend-stat"><div class="lbl">Total Calls</div><div class="val" id="tTotal" style="color:var(--red);">0</div></div>
-          <div class="trend-stat"><div class="lbl">Total Positive / Int.</div><div class="val" id="tPos" style="color:#15803d;">0</div></div>
-          <div class="trend-stat"><div class="lbl">Daily Average</div><div class="val" id="tAvg">0</div></div>
-          <div class="trend-stat"><div class="lbl">Best Day</div><div class="val" id="tBest">-</div></div>
-        </div>
+      </div>
+      <div class="row" style="gap:14px; font-size:12px; margin-bottom:6px;">
+        <span><span class="legend-dot" style="background:#8e1118;"></span><strong>Total Calls</strong></span>
+        <span><span class="legend-dot" style="background:#16a34a;"></span><strong>Interested / Positive</strong> <span class="muted">(Static from Remarks)</span></span>
+      </div>
+      <div class="svg-chart-wrap" id="trendSvgWrap"></div>
+      <div class="trend-stats">
+        <div class="trend-stat"><div class="lbl">Total Calls</div><div class="val" id="tTotal" style="color:var(--red);">0</div></div>
+        <div class="trend-stat"><div class="lbl">Total Positive / Int.</div><div class="val" id="tPos" style="color:#15803d;">0</div></div>
+        <div class="trend-stat"><div class="lbl">Daily Average</div><div class="val" id="tAvg">0</div></div>
+        <div class="trend-stat"><div class="lbl">Best Day</div><div class="val" id="tBest">-</div></div>
       </div>
     </div>
 
@@ -526,12 +527,20 @@ function enterPortal(user) {
   document.getElementById('loginBox').classList.add('hide');
   document.getElementById('app').classList.remove('hide');
   document.getElementById('userBadge').textContent = user.name + (user.isAdmin ? ' • ADMIN' : '');
+
+  const fStaffEl = document.getElementById('fStaff');
+  const tSel = document.getElementById('trendStaffSel');
+
   if (user.isAdmin) {
     document.getElementById('adminPanel').classList.remove('hide');
     document.getElementById('tabNotCalled').classList.remove('hide');
+    if (fStaffEl) fStaffEl.classList.remove('hide');
+    if (tSel) tSel.classList.remove('hide');
   } else {
     document.getElementById('adminPanel').classList.add('hide');
     document.getElementById('tabNotCalled').classList.add('hide');
+    if (fStaffEl) fStaffEl.classList.add('hide');
+    if (tSel) tSel.classList.add('hide');
   }
   refreshData();
 }
@@ -606,10 +615,15 @@ function populateFilterDropdowns() {
 
   const tSel = document.getElementById('trendStaffSel');
   if (tSel) {
-    const curT = tSel.value;
-    tSel.innerHTML = '<option value="__ALL__">All Staff</option>' +
-      sortedStaff.map(s => `<option value="${s}">${s}</option>`).join('');
-    tSel.value = curT || '__ALL__';
+    if (STATE.user && !STATE.user.isAdmin) {
+      tSel.innerHTML = `<option value="${STATE.user.name}">${STATE.user.name}</option>`;
+      tSel.value = STATE.user.name;
+    } else {
+      const curT = tSel.value;
+      tSel.innerHTML = '<option value="__ALL__">All Staff</option>' +
+        sortedStaff.map(s => `<option value="${s}">${s}</option>`).join('');
+      tSel.value = curT || '__ALL__';
+    }
   }
 
   const fCityEl = document.getElementById('fCity');
@@ -679,7 +693,9 @@ function toggleTrendCard() {
   } else {
     card.classList.add('hide');
     btn.classList.remove('hide');
-    lbl.textContent = '＋ Performance Trend (Daily Graph)';
+    lbl.textContent = (STATE.user && !STATE.user.isAdmin)
+      ? '＋ My Performance Trend (Daily Graph)'
+      : '＋ Performance Trend (Daily Graph)';
   }
 }
 
@@ -694,7 +710,9 @@ function setTrendRange(days) {
 function renderTrendChart() {
   const wrap = document.getElementById('trendSvgWrap');
   if (!wrap) return;
-  const staffFilter = document.getElementById('trendStaffSel').value || '__ALL__';
+  const staffFilter = (STATE.user && !STATE.user.isAdmin)
+    ? STATE.user.name
+    : (document.getElementById('trendStaffSel').value || '__ALL__');
   document.getElementById('trendStaffLabel').textContent = staffFilter === '__ALL__' ? 'All Staff' : staffFilter;
 
   const days = STATE.trendDays || 7;
@@ -823,12 +841,15 @@ function renderAll() {
   document.getElementById('kDue').textContent = list.filter(l => l.isDueToday).length;
   document.getElementById('kDone').textContent = list.filter(l => l.calledToday).length;
   document.getElementById('kInt').textContent = list.filter(l => l.status === 'Interested').length;
+  if (STATE.user && !STATE.user.isAdmin) {
+    document.getElementById('trendToggleLabel').textContent = '＋ My Performance Trend (Daily Graph)';
+  }
   renderLeads();
   if (STATE.user && STATE.user.isAdmin) {
     renderStaffSummary();
     renderStatusChart();
-    if (STATE.trendOpen) renderTrendChart();
   }
+  if (STATE.trendOpen) renderTrendChart();
 }
 
 function setTab(t, el) {
@@ -840,13 +861,10 @@ function setTab(t, el) {
 
 function leadCalledByOnDate(lead, staffName, targetDate) {
   const staffLow = String(staffName || '').toLowerCase();
-  const hasRemarkMatch = (lead.remarks || []).some(r => {
+  return (lead.remarks || []).some(r => {
     const meta = parseRemarkMeta(r.text);
     return meta && meta.isoDate === targetDate && meta.staff.toLowerCase() === staffLow;
   });
-  if (hasRemarkMatch) return true;
-  if (targetDate === lead.lastCall && (lead.assignedTo || '').toLowerCase() === staffLow) return true;
-  return false;
 }
 
 function tempBadgeHtml(temp) {
@@ -858,7 +876,7 @@ function tempBadgeHtml(temp) {
 
 function renderLeads() {
   const q = (document.getElementById('searchBox').value || '').toLowerCase().trim();
-  const fStaff = document.getElementById('fStaff') ? document.getElementById('fStaff').value : '';
+  const fStaff = (STATE.user && STATE.user.isAdmin && document.getElementById('fStaff')) ? document.getElementById('fStaff').value : '';
   const fCity = document.getElementById('fCity') ? document.getElementById('fCity').value : '';
   const fStatus = document.getElementById('fStatus') ? document.getElementById('fStatus').value : '';
   const fTemp = document.getElementById('fTemp') ? document.getElementById('fTemp').value : '';
@@ -957,6 +975,7 @@ function runBulk() {
   });
 }
 
+// Strict Remark-based DONE and INT. counting (removed fallback bug that credited reassigned calls)
 function renderStaffSummary() {
   const targetDate = STATE.perfDate || STATE.todayStr;
   const isToday = targetDate === STATE.todayStr;
@@ -985,11 +1004,6 @@ function renderStaffSummary() {
         }
       }
     });
-
-    if (isToday && l.calledToday && k && !countedStaffForLead.has(k.toLowerCase())) {
-      map[k].done++;
-      if (isPositiveStatus(l.status)) map[k].interested++;
-    }
   });
 
   let html = '<tr><th>Staff</th><th>Assigned</th><th>Done</th><th>Pending</th><th>Int.</th></tr>';
