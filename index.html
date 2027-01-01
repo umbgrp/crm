@@ -144,7 +144,7 @@
               <input type="date" id="perfDateInput" onchange="setPerfDate('custom')" style="width:auto; padding:3px 6px; font-size:12px;">
             </div>
           </div>
-          <div class="muted" style="margin-bottom:6px; font-size:11px;">Tip: Kisi bhi staff par click karein uski us din ki calls dekhne ke liye. DONE aur INT. count Remark history se exact rehta hai.</div>
+          <div class="muted" style="margin-bottom:6px; font-size:11px;">Tip: Kisi bhi staff par click karein uski us din ki calls dekhne ke liye. PENDING = sirf ve assigned leads jin par us staff ne abhi tak ek bhi call nahi ki.</div>
           <div class="tbl-wrap"><table id="staffTbl"></table></div>
         </div>
         <div class="card" style="flex:0.8; min-width:260px;">
@@ -373,6 +373,19 @@ function isPositiveStatus(statusText) {
   return s.includes('interested') || s.includes('meeting fixed') || s.includes('closed') || s.includes('converted') || s.includes('[green]');
 }
 
+// Leads that are closed/dropped and should NOT reappear in Today & Overdue queue
+function isClosedOrNotInterested(lead) {
+  const st = String(lead.status || '').toLowerCase();
+  if (st === 'not interested' || st === 'closed / converted') return true;
+  if (lead.leadTemp === 'Red') return true;
+  return false;
+}
+
+// Effective Today & Overdue check (excludes Not Interested, Closed / Converted, and Red tag)
+function isActiveDueToday(lead) {
+  return lead.isDueToday && !isClosedOrNotInterested(lead);
+}
+
 // Determine permanent Source Staff (who first gave Positive/Interested on this lead)
 function getLeadSourceStaff(lead) {
   if (lead.sourceStaff) return lead.sourceStaff;
@@ -402,10 +415,15 @@ function getFollowupBadge(lead) {
   return `<div class="fu-badge fu-pend">⏳ Not Called by ${lead.assignedTo}</div>`;
 }
 
+// True if the currently assigned staff has NOT yet left a call remark on this lead
 function isAssignedPendingCall(lead) {
   if (!lead.assignedTo) return false;
-  const lastBy = getLastCalledStaff(lead);
-  return !lastBy || lastBy.toLowerCase() !== lead.assignedTo.toLowerCase();
+  const assignedLow = lead.assignedTo.toLowerCase();
+  const hasCalled = (lead.remarks || []).some(r => {
+    const meta = parseRemarkMeta(r.text);
+    return meta && meta.staff.toLowerCase() === assignedLow;
+  });
+  return !hasCalled;
 }
 
 function formatWaNumber(raw) {
@@ -658,6 +676,20 @@ function myPositiveLeads() {
   });
 }
 
+// Count total unique leads a staff called on a specific date from Remark history
+function countCallsByStaffOnDate(staffName, targetDate) {
+  const staffLow = String(staffName || '').toLowerCase();
+  let count = 0;
+  STATE.leads.forEach(l => {
+    const hit = (l.remarks || []).some(r => {
+      const meta = parseRemarkMeta(r.text);
+      return meta && meta.isoDate === targetDate && meta.staff.toLowerCase() === staffLow;
+    });
+    if (hit) count++;
+  });
+  return count;
+}
+
 function setPerfDate(mode) {
   const today = STATE.todayStr || toLocalIsoDate(new Date());
   const yest = getYesterdayStr(today);
@@ -838,12 +870,17 @@ function clearDrillFilter() {
 function renderAll() {
   const list = visibleLeads();
   document.getElementById('kTotal').textContent = list.length;
-  document.getElementById('kDue').textContent = list.filter(l => l.isDueToday).length;
-  document.getElementById('kDone').textContent = list.filter(l => l.calledToday).length;
-  document.getElementById('kInt').textContent = list.filter(l => l.status === 'Interested').length;
+  document.getElementById('kDue').textContent = list.filter(l => isActiveDueToday(l)).length;
+
+  // Staff sees exact Remark-based Calls Done Today (even if positive leads were reassigned)
   if (STATE.user && !STATE.user.isAdmin) {
+    document.getElementById('kDone').textContent = countCallsByStaffOnDate(STATE.user.name, STATE.todayStr);
     document.getElementById('trendToggleLabel').textContent = '＋ My Performance Trend (Daily Graph)';
+  } else {
+    document.getElementById('kDone').textContent = list.filter(l => l.calledToday).length;
   }
+
+  document.getElementById('kInt').textContent = list.filter(l => l.status === 'Interested').length;
   renderLeads();
   if (STATE.user && STATE.user.isAdmin) {
     renderStaffSummary();
@@ -884,16 +921,14 @@ function renderLeads() {
   let list = [];
   if (STATE.tab === 'mypos') {
     list = myPositiveLeads();
+  } else if (STATE.drillStaff) {
+    list = STATE.leads.filter(l => leadCalledByOnDate(l, STATE.drillStaff, STATE.perfDate));
   } else {
     list = visibleLeads();
-    if (STATE.drillStaff) {
-      list = list.filter(l => leadCalledByOnDate(l, STATE.drillStaff, STATE.perfDate));
-    } else {
-      if (STATE.tab === 'due') list = list.filter(l => l.isDueToday);
-      else if (STATE.tab === 'done') list = list.filter(l => l.calledToday);
-      else if (STATE.tab === 'Interested') list = list.filter(l => l.status === 'Interested');
-      else if (STATE.tab === 'notcalled') list = list.filter(l => isAssignedPendingCall(l));
-    }
+    if (STATE.tab === 'due') list = list.filter(l => isActiveDueToday(l));
+    else if (STATE.tab === 'done') list = list.filter(l => l.calledToday);
+    else if (STATE.tab === 'Interested') list = list.filter(l => l.status === 'Interested');
+    else if (STATE.tab === 'notcalled') list = list.filter(l => isAssignedPendingCall(l));
   }
 
   if (fStaff === '__UNASSIGNED__') list = list.filter(l => !l.assignedTo);
@@ -910,7 +945,7 @@ function renderLeads() {
   }
   tb.innerHTML = list.map(l => {
     const srcStaff = getLeadSourceStaff(l);
-    const readOnly = STATE.tab === 'mypos' && !isAssignedToMe(l);
+    const readOnly = (STATE.tab === 'mypos' || !!STATE.drillStaff) && !isAssignedToMe(l);
     return `
     <tr>
       <td><input type="checkbox" class="rowChk" value="${l.rowIndex}" onchange="updateSelCount()" ${readOnly ? 'disabled' : ''}></td>
@@ -975,18 +1010,21 @@ function runBulk() {
   });
 }
 
-// Strict Remark-based DONE and INT. counting (removed fallback bug that credited reassigned calls)
+// Strict Remark-based DONE/INT. and True Uncalled PENDING count
 function renderStaffSummary() {
   const targetDate = STATE.perfDate || STATE.todayStr;
   const isToday = targetDate === STATE.todayStr;
   const map = {};
 
-  STATE.users.forEach(u => { map[u.name] = { due:0, done:0, interested:0 }; });
+  STATE.users.forEach(u => { map[u.name] = { assigned:0, pending:0, done:0, interested:0 }; });
   STATE.leads.forEach(l => {
     const k = l.assignedTo;
     if (k) {
-      if (!map[k]) map[k] = { due:0, done:0, interested:0 };
-      if (isToday && (l.isDueToday || l.calledToday)) map[k].due++;
+      if (!map[k]) map[k] = { assigned:0, pending:0, done:0, interested:0 };
+      map[k].assigned++;
+      if (isAssignedPendingCall(l)) {
+        map[k].pending++;
+      }
     }
 
     const countedStaffForLead = new Set();
@@ -994,7 +1032,7 @@ function renderStaffSummary() {
       const meta = parseRemarkMeta(r.text);
       if (meta && meta.isoDate === targetDate) {
         const sName = meta.staff;
-        if (!map[sName]) map[sName] = { due:0, done:0, interested:0 };
+        if (!map[sName]) map[sName] = { assigned:0, pending:0, done:0, interested:0 };
         if (!countedStaffForLead.has(sName.toLowerCase())) {
           countedStaffForLead.add(sName.toLowerCase());
           map[sName].done++;
@@ -1010,11 +1048,11 @@ function renderStaffSummary() {
   Object.keys(map).forEach(name => {
     const s = map[name];
     const selCls = STATE.drillStaff === name ? 'staff-row selected-staff' : 'staff-row';
-    const pending = isToday ? Math.max(0, s.due - s.done) : '-';
-    const assigned = isToday ? s.due : '-';
+    const assigned = isToday ? s.assigned : '-';
+    const pending = isToday ? s.pending : '-';
     const safeName = name.replace(/'/g, "\\'");
     html += `<tr class="${selCls}" onclick="drillIntoStaff('${safeName}')">
-      <td>${name}</td><td>${assigned}</td><td><strong>${s.done}</strong></td><td>${pending}</td><td style="color:#15803d;font-weight:700;">${s.interested}</td>
+      <td>${name}</td><td>${assigned}</td><td><strong>${s.done}</strong></td><td style="color:${pending > 0 ? '#c2410c' : '#15803d'};font-weight:700;">${pending}</td><td style="color:#15803d;font-weight:700;">${s.interested}</td>
     </tr>`;
   });
   document.getElementById('staffTbl').innerHTML = html;
